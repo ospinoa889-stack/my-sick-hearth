@@ -2604,7 +2604,13 @@ window.__reproductorHTML=()=>new TextDecoder().decode(Uint8Array.from(atob(windo
   if(window.__PWA){   /* versión publicada (dist/): manifiesto e iconos reales + service worker => Chrome ofrece «Instalar app» y abre sin internet */
     add('apple-touch-icon','icon-192.png');add('icon','icon-192.png',{type:'image/png'});add('manifest','manifest.webmanifest');
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1'))
-      try{navigator.serviceWorker.register('sw.js').catch(e=>console.warn('Sin service worker:',e))}catch(e){}
+      try{
+        /* versión nueva subida: el service worker la baja en segundo plano. Si ya había uno al abrir, cuando el nuevo toma el control
+           se recarga sola (si no está sonando nada) en vez de obligar a cerrar y volver a abrir la app. */
+        const habia=!!navigator.serviceWorker.controller;let rec=false;
+        navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!habia||rec)return;rec=true;
+          if(nowPlaying)toast('Hay versión nueva: cierra y abre la app para verla');else location.reload()});
+        navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(e=>console.warn('Sin service worker:',e))}catch(e){}
   }else try{
     const i512=icono(512);
     add('apple-touch-icon',icono(180));add('icon',icono(64),{type:'image/png'});
