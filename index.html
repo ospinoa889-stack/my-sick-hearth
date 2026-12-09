@@ -2215,7 +2215,9 @@ async function walkDrive(root){
       if(f.mimeType===GD_DIR){if(!f.name.startsWith('.'))stack.push([f.id,vp]);continue}
       names.push(f.name);
       const it={id:f.id,name:f.name,size:+f.size||0,m:Date.parse(f.modifiedTime)||0};
-      if(EXT.test(f.name)||(/^audio\//.test(f.mimeType||'')&&!/\.[a-z0-9]{2,5}$/i.test(f.name))){if(!it.size)continue;const p='drive:'+f.id;GDVP.set(p,vp);GD.it.set(f.id,it);out.push({p,vp,get:async()=>gdRemote(it)})}
+      if(EXT.test(f.name)||(/^audio\//.test(f.mimeType||'')&&!/\.[a-z0-9]{2,5}$/i.test(f.name))){if(!it.size)continue;const p='drive:'+f.id;GDVP.set(p,vp);GD.it.set(f.id,it);
+        /* si ya está guardada en el celular se lee de ahí: «Actualizar» no gasta datos ni necesita internet para esas */
+        out.push({p,vp,get:async()=>{const b=gdcHas(f.id)?await gdcGet(f.id):null;return b?new File([b],it.name,{type:b.type,lastModified:it.m}):gdRemote(it)}})}
       else if(IMGF.test(f.name))imgs.set(pre,async()=>(await gdFetch(gdMedia(f.id))).blob());
       else if(/\.(lrc|txt)$/i.test(f.name))side[vp]=f.id}
     status('Buscando canciones en Drive… '+out.length.toLocaleString('es'),0)}
@@ -2252,7 +2254,10 @@ async function gdBoot(){
     if(idx&&typeof idx==='object')GDC.idx=idx;if(side&&typeof side==='object')GD.side=side;
     if(d&&d.id){LIB.drive=d;LIB.root=null;LIB.rootName=d.name||''}}catch(e){}
   for(const t of LIB.tracks)if(gdOn(t.p)){if(t.vp)GDVP.set(t.p,t.vp);GD.it.set(t.p.slice(6),{id:t.p.slice(6),name:t.vp?t.vp.slice(t.vp.lastIndexOf('/')+1):'',size:t.s||0,m:t.m||0})}
-  if(LIB.drive&&gdClientId()&&navigator.onLine!==false)setTimeout(()=>gdLoadGis().catch(()=>{}),2500)}
+  if(LIB.drive&&gdClientId()&&navigator.onLine!==false){setTimeout(()=>gdLoadGis().catch(()=>{}),2500);
+    /* .opus leídos por una versión vieja (sin etiquetas ni portada): se releen solos una vez, sin que haya que tocar «Actualizar» */
+    const viejos=LIB.tracks.some(t=>gdOn(t.p)&&t.q&&(t.q.c==='OPUS'||t.q.c==='OGG')&&!t.ov);
+    if(viejos)setTimeout(()=>{if(!LIB.scanning&&LIB.drive)gdScan(LIB.drive)},7000)}}
 
 /* ---------- preguntas de sí o no, con el estilo de la app ---------- */
 const askEl=document.createElement('div');askEl.id='ask';
