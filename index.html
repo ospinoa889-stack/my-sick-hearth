@@ -190,6 +190,12 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;transition:op
 .acts{display:flex;gap:10px;padding:8px 10px 4px;flex:none}
 .acts .pill{min-height:44px;padding:0 18px;font-size:13px}
 .tr .th{width:46px;height:46px;border-radius:9px;flex:none;background:#1b1520 center/cover;box-shadow:0 5px 16px rgba(0,0,0,.5),inset 0 0 0 1px #ffffff14}
+/* vista Artistas: el artista se despliega y debajo salen sus discos y sus canciones sueltas */
+.tr.open{background:#ffffff0d}
+.tr .chev{width:9px;height:9px;flex:none;margin:0 8px 4px 0;border:solid #fff6;border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .18s var(--ease)}
+.tr.open .chev{transform:rotate(-135deg);margin:4px 8px 0 0}
+.tr.sub{margin-left:34px;padding-top:7px;padding-bottom:7px;min-height:48px}
+.tr.sub .th{width:38px;height:38px}
 #player{position:fixed;inset:0;z-index:30;background:#000;opacity:0;transform:translateY(24px);pointer-events:none;visibility:hidden;transition:opacity .32s var(--ease),transform .32s var(--ease),visibility 0s .32s}
 #player.on{opacity:1;transform:none;pointer-events:auto;visibility:visible;transition:opacity .32s var(--ease),transform .32s var(--ease)}
 #player iframe{width:100%;height:100%;border:0;display:block}
@@ -1036,11 +1042,26 @@ function mp3Dur(u,start,size){
     return (size-i)*8/(kb*1000)}
   return 0}
 
-function vorbis(u,s,o){const dv=new DataView(u.buffer,u.byteOffset);let i=s;const vl=dv.getUint32(i,true);i+=4+vl;const n=dv.getUint32(i,true);i+=4;
-  for(let k=0;k<n&&i<u.length;k++){const cl=dv.getUint32(i,true);i+=4;const str=new TextDecoder().decode(u.subarray(i,i+cl));i+=cl;
-    const q=str.indexOf('='),K=str.slice(0,q).toUpperCase(),V=clean(str.slice(q+1));
+/* Comentarios Vorbis (FLAC, .opus, .ogg). Devuelve false si el bloque sigue más allá de lo leído (hay que pedir más bytes).
+   La portada viene en METADATA_BLOCK_PICTURE: un bloque PICTURE de FLAC en base64. */
+function vorbis(u,s,o){const dv=new DataView(u.buffer,u.byteOffset);let i=s;if(i+4>u.length)return false;const vl=dv.getUint32(i,true);i+=4+vl;if(i+4>u.length)return false;const n=dv.getUint32(i,true);i+=4;
+  for(let k=0;k<n;k++){if(i+4>u.length)return false;const cl=dv.getUint32(i,true);i+=4;if(i+cl>u.length)return false;const str=new TextDecoder().decode(u.subarray(i,i+cl));i+=cl;
+    const q=str.indexOf('='),K=str.slice(0,q).toUpperCase();
+    if(K==='METADATA_BLOCK_PICTURE'){if(!o.pic)try{const bin=atob(str.slice(q+1)),pic=new Uint8Array(bin.length);for(let j=0;j<bin.length;j++)pic[j]=bin.charCodeAt(j);flacPic(pic,o)}catch(e){}continue}
+    const V=clean(str.slice(q+1));
     if(K==='TITLE'&&!o.t)o.t=V;else if(K==='ARTIST'&&!o.a)o.a=V;else if(K==='ALBUMARTIST'&&!o.aa)o.aa=V;else if(K==='ALBUM'&&!o.al)o.al=V;
-    else if(K==='TRACKNUMBER')o.n=num(V);else if(K==='DISCNUMBER')o.dn=num(V)}}
+    else if(K==='TRACKNUMBER')o.n=num(V);else if(K==='DISCNUMBER')o.dn=num(V)}
+  return true}
+/* .opus/.ogg: las etiquetas y la portada están en el segundo paquete, repartido en páginas Ogg. Se juntan los cuerpos de las
+   páginas del principio (primero 256 KB, que casi siempre alcanzan; si la portada es grande, hasta 3 MB) y se leen como Vorbis. */
+async function oggTags(f,o){
+  for(const lim of [262144,3<<20]){
+    const u=await rd(f,0,lim),parts=[];let p=0;
+    while(p+27<=u.length&&s4(u,p)==='OggS'){const ns=u[p+26];let len=0;for(let k=0;k<ns;k++)len+=u[p+27+k];const st=p+27+ns;parts.push(u.subarray(st,Math.min(st+len,u.length)));p=st+len}
+    const b=new Uint8Array(parts.reduce((a,x)=>a+x.length,0));let w=0;for(const x of parts){b.set(x,w);w+=x.length}
+    let i=-1;for(let k=0;k+8<=b.length&&k<65536;k++){if(b[k]===79&&s4(b,k)==='Opus'&&s4(b,k+4)==='Tags'){i=k+8;break}if(b[k]===3&&s4(b,k+1)==='vorb'&&b[k+5]===105&&b[k+6]===115){i=k+7;break}}
+    if(i<0)return;
+    if(vorbis(b,i,o)||u.length<lim)return}}
 function flacPic(u,o){const dv=new DataView(u.buffer,u.byteOffset);let i=4;const ml=dv.getUint32(i);i+=4;const mime=new TextDecoder().decode(u.subarray(i,i+ml));i+=ml;
   const dl=dv.getUint32(i);i+=4+dl+16;const n=dv.getUint32(i);i+=4;o.pic=new Blob([u.slice(i,i+n)],{type:mime||'image/jpeg'})}
 
@@ -1087,6 +1108,7 @@ async function readMeta(f){
       p+=8+sz+(sz&1)}
     o.q={c:'WAV',l:1,b:bits,sr};o.t=baseName(f.name||'').replace(/\.[^.]+$/,'')}
   else if(s4(h,0)==='OggS'){const u=await rd(f,0,256),op=s4(u,28)==='Opus';o.q={c:op?'OPUS':'OGG'};
+    try{await oggTags(f,o)}catch(e){}
     /* duración: la posición de la última página Ogg (granule) dividida por la frecuencia */
     const t=await rd(f,Math.max(0,f.size-65536),f.size);for(let i=t.length-14;i>=0;i--)if(t[i]===79&&t[i+1]===103&&t[i+2]===103&&t[i+3]===83){
       const dv=new DataView(t.buffer,t.byteOffset),g=dv.getUint32(i+6,true)+dv.getUint32(i+10,true)*4294967296,sr=op?48000:new DataView(u.buffer).getUint32(40,true),pre=op?new DataView(u.buffer).getUint16(38,true):0;
@@ -1172,10 +1194,12 @@ async function scan(found,persist){
     LIB.covers.set(k,th);if(persist)await dbPut('covers',th,k).catch(()=>{})};
   async function one(e){
     try{const f=await e.get(),prev=old.get(e.p);
-      if(prev&&prev.s===f.size&&prev.m===f.lastModified&&prev.q!==undefined){if(e.vp&&prev.vp!==e.vp){prev.vp=e.vp;batch.push(prev)}seen.add(e.p);keep.push(cleanMeta(prev));return}
+      /* ov: .opus/.ogg leídos antes de que la app supiera sacarles etiquetas y portada; se vuelven a leer una vez */
+      const viejo=prev&&prev.q&&(prev.q.c==='OPUS'||prev.q.c==='OGG')&&!prev.ov;
+      if(prev&&!viejo&&prev.s===f.size&&prev.m===f.lastModified&&prev.q!==undefined){if(e.vp&&prev.vp!==e.vp){prev.vp=e.vp;batch.push(prev)}seen.add(e.p);keep.push(cleanMeta(prev));return}
       const m=await readMeta(f),k=albumKey(m,e.p);
       if(m.q&&!m.q.l&&!m.q.kb&&m.d)m.q.kb=Math.round(f.size*8/m.d/1000);   /* VBR o AAC: promedio real del archivo */
-      const t=cleanMeta({p:e.p,s:f.size,m:f.lastModified,t:m.t||baseName(e.p).replace(/\.[^.]+$/,''),a:m.a||'',aa:m.aa||'',al:m.al||'',n:m.n||0,dn:m.dn||0,d:Math.round(m.d||0),k,q:m.q||null});
+      const t=cleanMeta({p:e.p,s:f.size,m:f.lastModified,t:m.t||baseName(e.p).replace(/\.[^.]+$/,''),a:m.a||'',aa:m.aa||'',al:m.al||'',n:m.n||0,dn:m.dn||0,d:Math.round(m.d||0),k,q:m.q||null,ov:1});
       if(e.vp)t.vp=e.vp;   /* Google Drive: ruta dentro de la carpeta elegida */
       seen.add(e.p);keep.push(t);batch.push(t);
       if(m.pic)await coverFor(k,m.pic)}
@@ -1287,13 +1311,29 @@ function paintLib(){const j=ALB.findIndex(a=>a.lib);if(j<0)return;const sec=rail
   const n=t.firstElementChild;if(sec.classList.contains('cur'))n.classList.add('cur');sec.replaceWith(n)}
 
 /* ---------- hoja de Tu música: lista de álbumes para saltar ---------- */
-const ORD_A=[['art','Artista'],['n','Álbum'],['rec','Recientes'],['cnt','Canciones']];
-let ordA='art';try{const o=localStorage.getItem('msh.ordenA');if(ORD_A.some(x=>x[0]===o))ordA=o}catch(e){}
-window.libSheet=()=>{const L=ALB.map((a,i)=>[a,i]).filter(([a])=>a.real&&!a.pl);
-  if(ordA!=='art'&&L.length>1){const bp=libByP(),rec=a=>a.tr.reduce((m,t)=>{const lt=bp.get(t.p);return Math.max(m,lt&&lt.m||0)},0);   /* Recientes: el archivo más nuevo de cada álbum */
-    const key=new Map(L.map(([a])=>[a,ordA==='rec'?rec(a):0]));
-    L.sort(ordA==='n'?(x,y)=>coll.compare(x[0].n,y[0].n):ordA==='cnt'?(x,y)=>y[0].tr.length-x[0].tr.length||coll.compare(x[0].n,y[0].n):(x,y)=>key.get(y[0])-key.get(x[0])||coll.compare(x[0].n,y[0].n))}
-  const ordH=L.length>2?`<div class="seg ord">${ORD_A.map(([k,n])=>`<button data-orda="${k}" class="${ordA===k?'on':''}">${n}</button>`).join('')}</div>`:'';
+/* Vistas de la hoja: Álbumes = solo discos enteros; Artistas = cada artista con todo lo suyo (sus discos y sus canciones sueltas);
+   Recientes = todo, lo último que llegó primero. */
+const ORD_A=[['n','Álbumes'],['art','Artistas'],['rec','Recientes']];
+let ordA='n',artOpen='';try{const o=localStorage.getItem('msh.ordenA');if(ORD_A.some(x=>x[0]===o))ordA=o}catch(e){}
+const rowAl=(a,i,cls)=>{const ck=ckFor(a),u=ck?coverUrl(ck):null;return `<div class="tr${cls?' '+cls:''}" data-al="${i}"><span class="th" style="${u?`background-image:url(${u})`:`background:hsl(${hue(a.k)} 50% 22%)`}"></span><div><b>${esc(a.n)}</b><span>${esc(a.sub||'')}${a.sub?' · ':''}${a.tr.length} ${a.tr.length===1?'canción':'canciones'}</span></div></div>`};
+function artistRows(L){
+  const G=new Map();
+  for(const [a,i] of L){
+    const who=a.tag==='Álbum'?(a.sub&&a.sub!=='Varios artistas'?[a.sub]:[...new Set(a.tr.map(t=>mainArt(t.a)).filter(Boolean))]):[a.n];
+    for(const w of who){const key=norm(w);if(!key)continue;let g=G.get(key);if(!g)G.set(key,g={n:w,gs:[],cnt:0});g.gs.push([a,i]);
+      g.cnt+=who.length===1?a.tr.length:a.tr.filter(t=>norm(mainArt(t.a))===key).length}}
+  return [...G.values()].sort((x,y)=>coll.compare(x.n,y.n)).map(g=>{
+    const key=norm(g.n),als=g.gs.filter(([a])=>a.tag==='Álbum').length,one=g.gs.length===1,open=artOpen===key;
+    const [a0,i0]=g.gs.find(([a])=>ckFor(a))||g.gs[0],ck=ckFor(a0),u=ck?coverUrl(ck):null;
+    const sub=[`${g.cnt} ${g.cnt===1?'canción':'canciones'}`,als?`${als} ${als===1?'álbum':'álbumes'}`:''].filter(Boolean).join(' · ');
+    return `<div class="tr${open?' open':''}" ${one?`data-al="${i0}"`:`data-art="${esc(key)}"`}><span class="th" style="${u?`background-image:url(${u})`:`background:hsl(${hue(key)} 50% 22%)`}"></span><div><b>${esc(g.n)}</b><span>${sub}</span></div>${one?'':'<em class="chev"></em>'}</div>`+
+      (open?g.gs.map(([a,i])=>rowAl(a,i,'sub')).join(''):'')}).join('')}
+window.libSheet=()=>{let L=ALB.map((a,i)=>[a,i]).filter(([a])=>a.real&&!a.pl);
+  const ordH=L.length>1?`<div class="seg ord">${ORD_A.map(([k,n])=>`<button data-orda="${k}" class="${ordA===k?'on':''}">${n}</button>`).join('')}</div>`:'';
+  const vista=L.length>1?ordA:'rec';
+  if(vista==='n')L=L.filter(([a])=>a.tag==='Álbum').sort((x,y)=>coll.compare(x[0].sub,y[0].sub)||coll.compare(x[0].n,y[0].n));
+  else if(vista==='rec'&&L.length>1){const bp=libByP(),rec=a=>a.tr.reduce((m,t)=>{const lt=bp.get(t.p);return Math.max(m,lt&&lt.m||0)},0);   /* el archivo más nuevo de cada grupo */
+    const key=new Map(L.map(([a])=>[a,rec(a)]));L.sort((x,y)=>key.get(y[0])-key.get(x[0])||coll.compare(x[0].n,y[0].n))}
   const qrep=(()=>{const T=LIB.tracks;if(!T.length||LIB.scanning)return '';const c={sinp:0,alta:0,media:0,baja:0,nd:0};for(const t of T)c[qTier(t.q)]++;
     const low=T.filter(t=>qTier(t.q)==='baja'),seg=(k,col)=>c[k]?`<i style="flex:${c[k]};background:${col}"></i>`:'';
     return `<div class="qrep"><b>Calidad de tu música</b><div class="qbar">${seg('sinp','#ff3d52')}${seg('alta','#ff8a96')}${seg('media','#ffffff59')}${seg('baja','#ffb347')}${seg('nd','#ffffff1f')}</div>
@@ -1303,8 +1343,10 @@ window.libSheet=()=>{const L=ALB.map((a,i)=>[a,i]).filter(([a])=>a.real&&!a.pl);
   const allT=LIB.tracks.length&&!LIB.scanning?`<div class="sh-acts"><button class="pill pri" data-act="playall"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>Reproducir todo</button><button class="pill" data-act="shufall"><svg viewBox="0 0 24 24"><path d="M16 3h5v5l-1.8-1.8-3.9 3.9-1.4-1.4 3.9-3.9zM3 6.5h3.6c1.2 0 2.3.6 3 1.5l5.6 7.5c.2.3.6.5 1 .5H17v-2l4 3-4 3v-2h-1.8c-1.2 0-2.3-.6-3-1.5L6.6 8.5c-.2-.3-.6-.5-1-.5H3zM3 16h2.5c.4 0 .8-.2 1-.5l1.2-1.6 1.2 1.6L8.5 17.5c-.7.9-1.8 1.5-3 1.5H3z"/></svg>Aleatorio</button></div>`:'';
   const errB=LIB.err&&!LIB.scanning?`<p class="liberr">${esc(LIB.err)}</p>`:'';
   const acts=allT+errB+`<div class="acts">${LIB.root||LIB.files||LIB.drive?`<button class="pill" data-act="rescan">Actualizar</button>`:''}${LIB.root&&!LIB.drive&&LIB.tracks.length?`<button class="pill" data-act="lc">${lcLabel()}</button>`:''}<button class="pill" data-act="connect">${LIB.tracks.length&&!LIB.drive?'Cambiar carpeta':'Elegir carpeta'}</button><button class="pill" data-act="files">${LIB.tracks.length&&!LIB.drive?'Otras canciones':'Elegir canciones'}</button><button class="pill" data-act="drive">${GD_ICO}Google Drive</button>${LIB.drive||gdcCount()?'<button class="pill" data-act="store">Almacenamiento</button>':''}${LIB.tracks.length?'<button class="pill" data-act="copy">Copiar lista</button><button class="pill" data-act="paste">Pegar reparto</button>':''}${window.__instalar?'<button class="pill" data-act="install">Instalar app</button>':''}</div>`+qrep+repPanel();
-  return acts+ordH+(L.length?L.map(([a,i])=>{const ck=ckFor(a),u=ck?coverUrl(ck):null;return `<div class="tr" data-al="${i}"><span class="th" style="${u?`background-image:url(${u})`:`background:hsl(${hue(a.k)} 50% 22%)`}"></span><div><b>${esc(a.n)}</b><span>${esc(a.sub||'')}${a.sub?' · ':''}${a.tr.length} ${a.tr.length===1?'canción':'canciones'}</span></div></div>`}).join('')
-    :LIB.scanning?'<div class="empty">'+esc(LIB.msg||'Leyendo tu música…')+'</div>':'<div class="empty">Aún no hay música aquí.<br>Elige una carpeta del cel, escoge canciones sueltas<br>o conecta tu Google Drive.</div>')};
+  const lista=vista==='art'?artistRows(L):L.map(([a,i])=>rowAl(a,i)).join('');
+  return acts+ordH+(lista||(LIB.scanning?'<div class="empty">'+esc(LIB.msg||'Leyendo tu música…')+'</div>'
+    :vista==='n'&&LIB.tracks.length?'<div class="empty">No hay discos enteros todavía.<br>Tus canciones sueltas están en «Artistas».</div>'
+    :'<div class="empty">Aún no hay música aquí.<br>Elige una carpeta del cel, escoge canciones sueltas<br>o conecta tu Google Drive.</div>'))};
 
 /* ---------- buscador: canciones y álbumes de toda tu biblioteca ---------- */
 let qTxt='', qSongs=[];
@@ -1398,7 +1440,8 @@ libGo2.onclick=()=>{const j=ALB.findIndex(a=>a.lib);
   if(!LIB.tracks.length){closeSheet();if(j>=0)setI(j);connect();return}   /* sin música: abre de una el selector de carpeta, como siempre; detrás queda la tarjeta con las otras dos formas (canciones, Google Drive) */
   if(j>=0){setI(j);setTimeout(()=>openSheet(j),260)}};
 setInterval(paintLibGo2,1500);setTimeout(paintLibGo2,300);
-tl.addEventListener('click',e=>{const b=e.target.closest('[data-orda]');if(!b)return;e.stopPropagation();ordA=b.dataset.orda;try{localStorage.setItem('msh.ordenA',ordA)}catch(x){}renderSheet()},true);
+tl.addEventListener('click',e=>{const b=e.target.closest('[data-orda]');if(!b)return;e.stopPropagation();ordA=b.dataset.orda;artOpen='';try{localStorage.setItem('msh.ordenA',ordA)}catch(x){}renderSheet()},true);
+tl.addEventListener('click',e=>{const b=e.target.closest('[data-art]');if(!b)return;e.stopPropagation();artOpen=artOpen===b.dataset.art?'':b.dataset.art;renderSheet()},true);   /* un artista con varios grupos se despliega */
 tl.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;e.stopPropagation();const k=b.dataset.act;
   if(k==='playall'||k==='shufall'){const L=ALB.filter(a=>a.real).flatMap(a=>a.tr);if(L.length)libPlay(L,(k==='shufall'?L[Math.floor(Math.random()*L.length)]:L[0]).id,{shuffle:k==='shufall'});return}
   k==='rescan'?rescan():k==='lc'?lcAct():k==='connect'?connect():k==='files'?pickFiles():k==='drive'?gdConnect():k==='store'?gdOpen('store'):repAct(k,b)},true);
