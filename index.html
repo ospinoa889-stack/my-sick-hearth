@@ -1192,7 +1192,7 @@ async function scan(found,persist){
   if(persist){await dbPutMany('tracks',batch).catch(()=>{});const kp=new Set(keep.map(t=>t.p)),gone=[...old.keys()].filter(p=>!kp.has(p));await dbDelMany('tracks',gone).catch(()=>{})}
   LIB.tracks=keep;LIB.scanning=false;
   const secs=((performance.now()-t0)/1000).toFixed(1);console.log(`[biblioteca] ${keep.length} canciones en ${secs} s (${errs} con error)`);
-  status('',1,true);rebuild();letrasEncolar();enrich();repSuggest().then(c=>c&&rebuild());
+  status('',1,true);rebuild();letrasEncolar();enrich();repSuggest().then(c=>c&&rebuild());if(persist&&LIB.root&&!LIB.drive)setTimeout(()=>lcGranted(false),1500);
   if(found.side&&window.gdSideSave)gdSideSave(found.side);
   if(keep.length&&fatal)ldEnd('');
   else if(keep.length){ldEnd('Listo: '+keep.length.toLocaleString('es')+(keep.length===1?' canción':' canciones')+' · toca para verlas');
@@ -1302,7 +1302,7 @@ window.libSheet=()=>{const L=ALB.map((a,i)=>[a,i]).filter(([a])=>a.real&&!a.pl);
       ${c.nd?'<p class="qnd">Toca «Actualizar» para medir las que faltan.</p>':''}</div>`})();
   const allT=LIB.tracks.length&&!LIB.scanning?`<div class="sh-acts"><button class="pill pri" data-act="playall"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>Reproducir todo</button><button class="pill" data-act="shufall"><svg viewBox="0 0 24 24"><path d="M16 3h5v5l-1.8-1.8-3.9 3.9-1.4-1.4 3.9-3.9zM3 6.5h3.6c1.2 0 2.3.6 3 1.5l5.6 7.5c.2.3.6.5 1 .5H17v-2l4 3-4 3v-2h-1.8c-1.2 0-2.3-.6-3-1.5L6.6 8.5c-.2-.3-.6-.5-1-.5H3zM3 16h2.5c.4 0 .8-.2 1-.5l1.2-1.6 1.2 1.6L8.5 17.5c-.7.9-1.8 1.5-3 1.5H3z"/></svg>Aleatorio</button></div>`:'';
   const errB=LIB.err&&!LIB.scanning?`<p class="liberr">${esc(LIB.err)}</p>`:'';
-  const acts=allT+errB+`<div class="acts">${LIB.root||LIB.files||LIB.drive?`<button class="pill" data-act="rescan">Actualizar</button>`:''}<button class="pill" data-act="connect">${LIB.tracks.length&&!LIB.drive?'Cambiar carpeta':'Elegir carpeta'}</button><button class="pill" data-act="files">${LIB.tracks.length&&!LIB.drive?'Otras canciones':'Elegir canciones'}</button><button class="pill" data-act="drive">${GD_ICO}Google Drive</button>${LIB.drive||gdcCount()?'<button class="pill" data-act="store">Almacenamiento</button>':''}${LIB.tracks.length?'<button class="pill" data-act="copy">Copiar lista</button><button class="pill" data-act="paste">Pegar reparto</button>':''}${window.__instalar?'<button class="pill" data-act="install">Instalar app</button>':''}</div>`+qrep+repPanel();
+  const acts=allT+errB+`<div class="acts">${LIB.root||LIB.files||LIB.drive?`<button class="pill" data-act="rescan">Actualizar</button>`:''}${LIB.root&&!LIB.drive&&LIB.tracks.length?`<button class="pill" data-act="lc">${lcLabel()}</button>`:''}<button class="pill" data-act="connect">${LIB.tracks.length&&!LIB.drive?'Cambiar carpeta':'Elegir carpeta'}</button><button class="pill" data-act="files">${LIB.tracks.length&&!LIB.drive?'Otras canciones':'Elegir canciones'}</button><button class="pill" data-act="drive">${GD_ICO}Google Drive</button>${LIB.drive||gdcCount()?'<button class="pill" data-act="store">Almacenamiento</button>':''}${LIB.tracks.length?'<button class="pill" data-act="copy">Copiar lista</button><button class="pill" data-act="paste">Pegar reparto</button>':''}${window.__instalar?'<button class="pill" data-act="install">Instalar app</button>':''}</div>`+qrep+repPanel();
   return acts+ordH+(L.length?L.map(([a,i])=>{const ck=ckFor(a),u=ck?coverUrl(ck):null;return `<div class="tr" data-al="${i}"><span class="th" style="${u?`background-image:url(${u})`:`background:hsl(${hue(a.k)} 50% 22%)`}"></span><div><b>${esc(a.n)}</b><span>${esc(a.sub||'')}${a.sub?' · ':''}${a.tr.length} ${a.tr.length===1?'canción':'canciones'}</span></div></div>`}).join('')
     :LIB.scanning?'<div class="empty">'+esc(LIB.msg||'Leyendo tu música…')+'</div>':'<div class="empty">Aún no hay música aquí.<br>Elige una carpeta del cel, escoge canciones sueltas<br>o conecta tu Google Drive.</div>')};
 
@@ -1376,15 +1376,19 @@ async function connect(){
   if(!found.out.length){libFail(found.names.length?'En «'+h.name+'» no hay canciones que pueda leer. Vi: '+extCount(found.names)+'.':'No vi ningún archivo en «'+h.name+'». Si sabes que ahí está tu música, toca «Elegir canciones».');return}
   const same=LIB.root&&!LIB.drive?await within(LIB.root.isSameEntry(h).catch(()=>false),3000,false):false;
   gdForget();LIB.root=h;LIB.files=null;LIB.perm='granted';LIB.rootName=h.name||'';
-  if(!same){LIB.tracks=[];LIB.covers.clear();dbClear('tracks').catch(()=>{});dbClear('covers').catch(()=>{})}
+  if(!same){LIB.tracks=[];LIB.covers.clear();dbClear('tracks').catch(()=>{});dbClear('covers').catch(()=>{});lcWipe()}
   dbPut('kv',h,'root').catch(e=>console.warn('No se pudo recordar la carpeta',e));   /* sin esperar: si el cel no lo guarda, igual se carga */
   LIB.scanning=false;scan(found,true)}
-async function permitted(){if(LIB.drive)return true;if(!LIB.root)return !!LIB.files;
-  try{if(await LIB.root.queryPermission({mode:'read'})==='granted')return true;toast('Toca «Permitir» para que pueda leer tu música');return await LIB.root.requestPermission({mode:'read'})==='granted'}catch(e){console.warn('permiso',e);return false}}
+/* o: {list: rutas que van a sonar, real: hace falta la carpeta de verdad (actualizar, copiar), offer: preguntar si se guarda en el celular} */
+async function permitted(o){o=o||{};if(LIB.drive)return true;if(!LIB.root)return !!LIB.files;
+  try{if(await LIB.root.queryPermission({mode:'read'})==='granted'){LIB.perm='granted';lcGranted(false);return true}}catch(e){}
+  if(!o.real&&lcCovers(o.list))return true;   /* guardada en el celular: suena sin pedir permiso */
+  try{toast('Toca «Permitir» para que pueda leer tu música');const ok=await LIB.root.requestPermission({mode:'read'})==='granted';
+    if(ok){LIB.perm='granted';await lcGranted(!!o.offer)}return ok}catch(e){console.warn('permiso',e);return false}}
 async function rescan(){
   if(LIB.drive){gdScan(LIB.drive);return}
   if(LIB.files){input.click();return}
-  if(!await permitted()){toast('Necesito permiso para leer la carpeta');return}
+  if(!await permitted({real:true})){toast('Necesito permiso para leer la carpeta');return}
   closeSheet();setI(ALB.findIndex(a=>a.lib));scan(await walkFSA(LIB.root),true)}
 rail.addEventListener('click',e=>{if(e.target.closest('.libgo'))connect();else if(e.target.closest('.libfiles'))pickFiles();else if(e.target.closest('.libdrive'))gdConnect()});
 /* Botón de arriba: antes cargar música solo se podía desde la tarjeta "Tu música", la séptima de ocho. */
@@ -1397,7 +1401,7 @@ setInterval(paintLibGo2,1500);setTimeout(paintLibGo2,300);
 tl.addEventListener('click',e=>{const b=e.target.closest('[data-orda]');if(!b)return;e.stopPropagation();ordA=b.dataset.orda;try{localStorage.setItem('msh.ordenA',ordA)}catch(x){}renderSheet()},true);
 tl.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;e.stopPropagation();const k=b.dataset.act;
   if(k==='playall'||k==='shufall'){const L=ALB.filter(a=>a.real).flatMap(a=>a.tr);if(L.length)libPlay(L,(k==='shufall'?L[Math.floor(Math.random()*L.length)]:L[0]).id,{shuffle:k==='shufall'});return}
-  k==='rescan'?rescan():k==='connect'?connect():k==='files'?pickFiles():k==='drive'?gdConnect():k==='store'?gdOpen('store'):repAct(k,b)},true);
+  k==='rescan'?rescan():k==='lc'?lcAct():k==='connect'?connect():k==='files'?pickFiles():k==='drive'?gdConnect():k==='store'?gdOpen('store'):repAct(k,b)},true);
 
 /* === CARATULAS:JS START ===
    Toda canción con carátula: la del archivo (o cover.jpg) > Cover Art Archive vía MusicBrainz (artista y álbum exactos) > otra carátula del mismo artista > generada en el reproductor.
@@ -1525,11 +1529,76 @@ async function enrich(){try{await identify()}catch(e){console.warn('[deezer]',e)
 window.libEnrich=enrich;window.__dz={DZ,identify,dzPick,dzApply};
 /* === DEEZER:JS END === */
 
+/* === COPIA:JS START ===
+   Tu música guardada dentro de la app (9 dic). Chrome en Android vuelve a pedir el permiso de la carpeta cada vez que abres
+   la app y solo ofrece «Permitir / No permitir»: no hay forma de que lo recuerde. Lo que se guarda aquí suena sin ese permiso,
+   también en segundo plano. Ocupa espacio del celular, así que se pregunta antes (msh.copia: 'si' | 'no').
+   Caché 'msh-local-v1' (como la de Google Drive; el service worker no la toca). Índice ruta -> tamaño en kv 'copia'. */
+const LC={name:'msh-local-v1',have:new Map(),busy:false,done:0,total:0,asked:false};
+const lcUrl=p=>'/__msh-local__/'+encodeURIComponent(p);
+const lcOpen=()=>('caches' in window)?caches.open(LC.name):Promise.reject(new Error('sin almacenamiento'));
+const lcPref=()=>{try{return localStorage.getItem('msh.copia')||''}catch(e){return ''}};
+const lcSetPref=v=>{try{localStorage.setItem('msh.copia',v)}catch(e){}};
+const lcMB=b=>b>=1e9?(b/1e9).toFixed(1).replace('.',',')+' GB':Math.max(1,Math.round(b/1e6))+' MB';
+const lcLocal=()=>LIB.tracks.filter(t=>!t.p.startsWith('drive:'));
+const lcSize=()=>lcLocal().reduce((n,t)=>n+(t.s||0),0);
+const lcSave=()=>dbPut('kv',Object.fromEntries(LC.have),'copia').catch(()=>{});
+function lcCovers(list){const ps=list||lcLocal().map(t=>t.p);return ps.length>0&&ps.every(p=>LC.have.has(p))}
+function lcLabel(){if(LC.busy)return 'Guardando '+LC.done+' de '+LC.total;return lcPref()==='si'&&lcCovers()?'Guardada en el celular':'Guardar en el celular'}
+function lcPaint(){document.querySelectorAll('[data-act="lc"]').forEach(b=>b.textContent=lcLabel())}
+async function lcLoad(){
+  try{const idx=await dbGet('kv','copia')||{};if(!LIB.root){if(Object.keys(idx).length)lcWipe();return}
+    const c=await lcOpen(),keys=new Set((await c.keys()).map(r=>new URL(r.url).pathname));   /* por si el sistema borró algo */
+    for(const [p,s] of Object.entries(idx))if(keys.has(lcUrl(p)))LC.have.set(p,s)}catch(e){console.warn('[copia]',e)}}
+async function lcFile(p){try{const r=await (await lcOpen()).match(lcUrl(p));if(!r){LC.have.delete(p);lcSave();return null}
+  const b=await r.blob();return new File([b],baseName(p),{type:b.type})}catch(e){return null}}
+async function lcWipe(){LC.have.clear();try{await caches.delete(LC.name)}catch(e){}await lcSave();lcPaint()}
+/* Se llama cada vez que hay permiso de la carpeta. offer: el permiso se acaba de pedir con un toque (ahí se pregunta una vez). */
+async function lcGranted(offer){
+  const pref=lcPref();
+  if(pref==='si'){if(!lcCovers()||LC.have.size>lcLocal().length)setTimeout(lcSync,800);return}
+  if(!offer||pref==='no'||LC.asked||!lcLocal().length||!('caches' in window))return;
+  LC.asked=true;
+  const n=lcLocal().length;
+  if(await ask('Chrome no deja recordar este permiso: lo pedirá cada vez que abras la app. ¿Guardo tus '+n+(n===1?' canción':' canciones')+' dentro de la app? Así suenan sin pedir permiso. Ocupan unos '+lcMB(lcSize())+' del celular.','Guardar','Ahora no'))
+    lcEnable();else{lcSetPref('no');toast('Listo. Si cambias de idea: Tu música › Guardar en el celular')}}
+async function lcEnable(){
+  const need=lcSize()-[...LC.have.values()].reduce((n,s)=>n+s,0);
+  try{const e=await navigator.storage.estimate();if(e&&e.quota&&e.quota-e.usage<need+50e6){toast('No hay espacio: necesito '+lcMB(need)+' y quedan '+lcMB(Math.max(0,e.quota-e.usage))+' libres para la app.');return}}catch(e){}
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}   /* que el sistema no lo borre cuando falte espacio */
+  lcSetPref('si');lcSync()}
+async function lcSync(){
+  if(LC.busy||LIB.scanning||!LIB.root||LIB.drive)return;
+  const L=lcLocal(),todo=L.filter(t=>LC.have.get(t.p)!==t.s),keep=new Set(L.map(t=>t.p));
+  LC.busy=true;LC.done=0;LC.total=todo.length;lcPaint();let c,fail=0;
+  try{c=await lcOpen();
+    for(const p of [...LC.have.keys()])if(!keep.has(p)){await c.delete(lcUrl(p));LC.have.delete(p)}   /* ya no está en la carpeta */
+    for(const t of todo){
+      if(!LIB.root||LIB.drive||lcPref()!=='si')break;
+      try{const f=await fileFor(t.p,{disk:true});
+        await c.put(lcUrl(t.p),new Response(f,{headers:{'Content-Type':f.type||'application/octet-stream','Content-Length':String(f.size)}}));
+        LC.have.set(t.p,t.s);if(++LC.done%10===0)lcSave()}
+      catch(e){fail++;console.warn('[copia]',t.p,e);if(e&&(e.name==='QuotaExceededError'||e.name==='NotAllowedError'))break;LC.done++}
+      ldShow('Guardando tu música en el celular · '+LC.done+' de '+LC.total,LC.done/Math.max(1,LC.total));lcPaint()}}
+  catch(e){console.warn('[copia]',e)}
+  await lcSave();LC.busy=false;lcPaint();
+  if(LC.total){const ok=lcCovers();ldEnd(ok?'Tu música quedó en el celular: ya no pedirá permiso':'Guardé '+(LC.done-fail)+' de '+LC.total+'. Toca «Guardar en el celular» para seguir.')}}
+async function lcAct(){
+  if(LC.busy){toast(lcLabel());return}
+  if(lcPref()==='si'&&lcCovers()){
+    if(await ask('Tu música está guardada en el celular ('+lcMB(lcSize())+'). ¿Quitarla? Chrome volverá a pedir permiso cada vez que abras la app.','Quitarla','Dejarla')){lcSetPref('no');await lcWipe();toast('Quitada del celular. La carpeta sigue igual.')}
+    return}
+  if(!await permitted({real:true})){toast('Necesito permiso para leer la carpeta una vez');return}
+  lcEnable()}
+window.__lc=LC;
+/* === COPIA:JS END === */
+
 /* ---------- reproducir: abre el reproductor y le pasa los archivos ---------- */
 const dirCache=new Map();
 async function fileFor(p,opts){
   if(p.startsWith('drive:'))return gdDownload(p,opts);   /* Google Drive: del celular si ya está guardada; si no, se baja y se guarda */
   if(LIB.files)return LIB.files.get(p);
+  if(LC.have.has(p)&&!(opts&&opts.disk)){const f=await lcFile(p);if(f)return f}   /* guardada en el celular: no necesita el permiso de la carpeta */
   const parts=p.split('/'),name=parts.pop();let d=LIB.root,acc='';
   for(const s of parts){acc+=(acc?'/':'')+s;let n=dirCache.get(acc);if(!n){n=await d.getDirectoryHandle(s);dirCache.set(acc,n)}d=n}
   return (await d.getFileHandle(name)).getFile()}
@@ -1605,7 +1674,7 @@ window.libQueue=(p,next)=>{const lt=libByP().get(p);if(!lt)return;
   toast(next?'Sonará después de esta canción':'Añadida al final de la cola')};
 window.libPlay=async(list,id,opts)=>{
   const real=list.filter(t=>t.p);if(!real.length)return;
-  if(!await permitted()){toast('Sin permiso no puedo leer la carpeta. Vuelve a tocar la canción y elige «Permitir».');return}
+  if(!await permitted({list:real.map(t=>t.p),offer:true})){toast('Sin permiso no puedo leer la carpeta. Vuelve a tocar la canción y elige «Permitir».');return}
   /* solo se abre el archivo tocado (con su .lrc/.txt a la vez); el resto de la cola lo pide el reproductor cuando toca (msh-need) */
   const idx=Math.max(0,real.findIndex(t=>t.id===id)),t0=real[idx],my=++playTok;let e0=null;
   gdOnTap();
@@ -1731,7 +1800,7 @@ window.flowWire=()=>{tl.querySelectorAll('[data-flow]').forEach(b=>b.onclick=e=>
   if(k==='analizar'){const ras=flowRas(),all=ALB.filter(a=>a.real).flatMap(a=>a.tr).map(t=>t.p).filter(p=>!ras[p]),list=all.filter(p=>!p.startsWith('drive:')||gdcHas(p.slice(6)));
     /* Google Drive: analizar obliga a tener la canción entera; solo se miden las que ya están guardadas en el cel (no se baja toda la biblioteca) */
     if(!list.length){if(all.length)toast('Con Google Drive, el Flow mide las canciones que ya están guardadas en el celular. Escúchalas o descarga un álbum primero.');return}
-    permitted().then(ok=>{if(!ok){toast('Necesito permiso para leer la carpeta');return}flowProg={done:0,total:list.length};flowTell({type:'msh-analyze',list});renderSheet()});return}
+    permitted({list}).then(ok=>{if(!ok){toast('Necesito permiso para leer la carpeta');return}flowProg={done:0,total:list.length};flowTell({type:'msh-analyze',list});renderSheet()});return}
   if(k==='stop'){flowTell({type:'msh-analyze-stop'});flowProg=null;renderSheet();return}
   const l=flowTracks(k);if(!l.length)return;const m=MOODS.find(x=>x[0]===k);
   toast('Flow '+m[1]+': '+l.length+' canciones');libPlay(l,l[Math.floor(Math.random()*l.length)].id,{shuffle:true})})};
@@ -2301,6 +2370,7 @@ window.GD=GD;window.__gd={GDC,gdDownload,gdcHas,gdAuth,gdNet,gdConnect,gdOpen};
   try{
     const [root,tracks,covers]=await Promise.all([dbGet('kv','root'),dbAll('tracks'),(async()=>{const s=await st('covers','readonly'),[k,v]=await Promise.all([req(s.getAllKeys()),req(s.getAll())]);return k.map((x,i)=>[x,v[i]])})()]);
     if(root){LIB.root=root;try{LIB.perm=await root.queryPermission({mode:'read'})}catch(e){}}
+    await lcLoad();
     LIB.tracks=(tracks||[]).map(cleanMeta);covers.forEach(([k,v])=>LIB.covers.set(k,v));await repLoad();
     await gdBoot();
   }catch(e){console.warn('Biblioteca sin guardado (IndexedDB no disponible):',e)}
@@ -2604,17 +2674,24 @@ window.__reproductorHTML=()=>new TextDecoder().decode(Uint8Array.from(atob(windo
     const c=document.createElement('canvas');c.width=c.height=px;const x=c.getContext('2d'),U=px*.26,cx=px/2,cy=px/2;
     x.fillStyle='#000';x.fillRect(0,0,px,px);
     const X=v=>cx+v*U,Y=v=>cy+(v-.02)*U;
-    x.beginPath();x.moveTo(X(0),Y(-.5));
-    x.bezierCurveTo(X(.08),Y(-.9),X(.42),Y(-1.04),X(.72),Y(-1.02));
-    x.bezierCurveTo(X(1.07),Y(-.99),X(1.27),Y(-.66),X(1.23),Y(-.28));
-    x.bezierCurveTo(X(1.18),Y(.16),X(.78),Y(.52),X(.06),Y(1.04));
-    x.quadraticCurveTo(X(0),Y(1.08),X(-.06),Y(1.04));
-    x.bezierCurveTo(X(-.78),Y(.52),X(-1.18),Y(.16),X(-1.23),Y(-.28));
-    x.bezierCurveTo(X(-1.27),Y(-.66),X(-1.07),Y(-.99),X(-.72),Y(-1.02));
-    x.bezierCurveTo(X(-.42),Y(-1.04),X(-.08),Y(-.9),X(0),Y(-.5));x.closePath();
-    const g=x.createRadialGradient(X(.45),Y(-.55),0,cx,cy,U*1.7);
-    g.addColorStop(0,'#ff5262');g.addColorStop(.45,'#e8172c');g.addColorStop(1,'#5a0410');
-    x.shadowColor='rgba(255,28,48,.55)';x.shadowBlur=px*.07;x.fillStyle=g;x.fill();
+    /* corazón roto: mitad roja, mitad negra, con la grieta en zigzag por el medio y el borde rojo encendido */
+    const heart=()=>{x.beginPath();x.moveTo(X(0),Y(-.5));
+      x.bezierCurveTo(X(.08),Y(-.9),X(.42),Y(-1.04),X(.72),Y(-1.02));
+      x.bezierCurveTo(X(1.07),Y(-.99),X(1.27),Y(-.66),X(1.23),Y(-.28));
+      x.bezierCurveTo(X(1.18),Y(.16),X(.78),Y(.52),X(.06),Y(1.04));
+      x.quadraticCurveTo(X(0),Y(1.08),X(-.06),Y(1.04));
+      x.bezierCurveTo(X(-.78),Y(.52),X(-1.18),Y(.16),X(-1.23),Y(-.28));
+      x.bezierCurveTo(X(-1.27),Y(-.66),X(-1.07),Y(-.99),X(-.72),Y(-1.02));
+      x.bezierCurveTo(X(-.42),Y(-1.04),X(-.08),Y(-.9),X(0),Y(-.5));x.closePath()};
+    const Z=[[0,-.7],[.02,-.5],[.24,-.2],[-.16,.06],[.16,.36],[-.1,.66],[0,1.2]];   /* la grieta */
+    const g=x.createRadialGradient(X(-.55),Y(-.55),0,X(-.3),cy,U*1.7);
+    g.addColorStop(0,'#ff5262');g.addColorStop(.45,'#e8172c');g.addColorStop(1,'#7a0616');
+    x.save();heart();x.shadowColor='rgba(255,28,48,.6)';x.shadowBlur=px*.07;x.fillStyle='#0a0a0c';x.fill();x.restore();   /* resplandor + mitad negra */
+    x.save();heart();x.clip();
+    x.beginPath();x.moveTo(X(-2),Y(-2));Z.forEach(p=>x.lineTo(X(p[0]),Y(p[1])));x.lineTo(X(-2),Y(2));x.closePath();x.fillStyle=g;x.fill();   /* mitad roja */
+    x.beginPath();Z.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])));x.strokeStyle='#000';x.lineWidth=px*.022;x.lineJoin='miter';x.stroke();   /* la grieta */
+    x.restore();
+    heart();x.strokeStyle='#e8172c';x.lineWidth=px*.016;x.lineJoin='round';x.stroke();   /* borde: la mitad negra se distingue del fondo */
     return c.toDataURL('image/png');
   }
   const add=(rel,href,extra)=>{const l=document.createElement('link');l.rel=rel;l.href=href;if(extra)Object.assign(l,extra);document.head.appendChild(l)};
